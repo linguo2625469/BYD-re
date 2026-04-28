@@ -50,11 +50,14 @@ const CONFIG = Object.freeze({
   mod: process.env.BYD_MOD || 'Xiaomi',
   // CN-specific fields
   appChannel: process.env.BYD_APP_CHANNEL || '99',
-  cnAppInnerVersion: process.env.BYD_CN_APP_INNER_VERSION || '502',
-  cnAppVersion: process.env.BYD_CN_APP_VERSION || '9.10.2',
+  cnAppInnerVersion: process.env.BYD_CN_APP_INNER_VERSION || '512',
+  cnAppVersion: process.env.BYD_CN_APP_VERSION || '9.11.2',
+  bluetoothMac: process.env.BYD_BLUETOOTH_MAC || '',
   targetBrand: process.env.BYD_TARGET_BRAND || '1',
   vehicleBrand: process.env.BYD_VEHICLE_BRAND || '1',
   networkOperator: process.env.BYD_NETWORK_OPERATOR || '\u65e0',
+  // CN vehicle identifierType: 0=owner, 1=authorized user (set via env if empower)
+  cnIdentifierType: parseInt(process.env.BYD_CN_IDENTIFIER_TYPE || '0', 10) || 0,
   realtimePollAttempts: 10,
   realtimePollIntervalMs: 1500,
 });
@@ -342,7 +345,7 @@ function buildCnLoginRequest(nowMs) {
   const inner = {
     appInnerVersion: CONFIG.cnAppInnerVersion,
     appVersion: CONFIG.cnAppVersion,
-    bluetoothMac: '',
+    bluetoothMac: CONFIG.bluetoothMac,
     city: '',
     configVersion: '10000',
     deviceType: CONFIG.deviceType,
@@ -391,14 +394,14 @@ function buildCnLoginRequest(nowMs) {
   return { outer };
 }
 
-function buildTokenOuterEnvelope(nowMs, session, inner) {
+function buildTokenOuterEnvelope(nowMs, session, inner, options = {}) {
   const reqTimestamp = String(nowMs);
   const contentKey = md5Hex(session.encryToken);
   const signKey = md5Hex(session.signToken);
 
   if (CN_MODE) {
     const encryData = aesEncryptHex(JSON.stringify(inner), contentKey);
-    const idType = inner.vin ? 0 : 2;
+    const idType = options.identifierType != null ? options.identifierType : (inner.vin ? 0 : 2);
     const signFields = {
       ...inner,
       appChannel: CONFIG.appChannel,
@@ -629,14 +632,20 @@ function buildInner(nowMs) {
 }
 
 function buildVehicleRealtimeEnvelope(nowMs, session, vin, requestSerial = null) {
-  const inner = { ...buildInner(nowMs), energyType: '0', tboxVersion: CONFIG.tboxVersion, vin };
+  const inner = { ...buildInner(nowMs), energyType: '0', tboxVersion: CONFIG.tboxVersion, vin, support: '1' };
   if (requestSerial) inner.requestSerial = requestSerial;
+  if (CN_MODE) {
+    return buildTokenOuterEnvelope(nowMs, session, inner, { identifierType: CONFIG.cnIdentifierType });
+  }
   return buildTokenOuterEnvelope(nowMs, session, inner);
 }
 
 function buildGpsInfoEnvelope(nowMs, session, vin, requestSerial = null) {
-  const inner = { ...buildInner(nowMs), vin };
+  const inner = { ...buildInner(nowMs), vin, support: '1' };
   if (requestSerial) inner.requestSerial = requestSerial;
+  if (CN_MODE) {
+    return buildTokenOuterEnvelope(nowMs, session, inner, { identifierType: CONFIG.cnIdentifierType });
+  }
   return buildTokenOuterEnvelope(nowMs, session, inner);
 }
 
